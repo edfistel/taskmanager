@@ -1,0 +1,16 @@
+.git
+**/node_modules
+frontend
+docs
+.env
+**/.env
+**/.env.*
+.superpowers
+**/prisma/generated
+logs
+**/*.log
+**/Dockerfile
+**/README.md
+README.md
+services/*.cjs
+services/docker-compose.yml
