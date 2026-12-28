@@ -1,0 +1,143 @@
+# Configurações compartilhadas pelos 4 serviços Node.
+x-node-service: &node-service
+  # DB_PUSH_ON_START=false pula o "prisma db push" (mais rápido quando o schema não mudou).
+  # "exec" troca o shell pelo node, sem processos extras no container.
+  command:
+    - sh
+    - -c
+    - |
+      if [ "$${DB_PUSH_ON_START:-true}" != "false" ]; then
+        ./node_modules/.bin/prisma db push || exit 1
+      fi
+      exec node src/server.js
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+x-healthcheck: &healthcheck
+  interval: 30s
+  timeout: 5s
+  retries: 3
+  start_period: 30s
+  # Durante o start, checa a cada 1s: o gateway sobe assim que os serviços ficam prontos.
+  start_interval: 1s
+
+x-common-env: &common-env
+  JWT_SECRET: ${JWT_SECRET:-taskmanager-dev-jwt-secret-change-before-production}
+  INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-taskmanager-dev-internal-token-change-before-production}
+  DB_PUSH_ON_START: ${DB_PUSH_ON_START:-true}
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: taskmanager
+      POSTGRES_USER: taskmanager
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-taskmanager_dev}
+    ports:
+      - "5432:5432"
+    volumes:
+      - taskmanager-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+      start_interval: 1s
+    restart: unless-stopped
+
+  api-gateway:
+    <<: *node-service
+    build:
+      context: ..
+      dockerfile: services/api-gateway/Dockerfile
+    environment:
+      <<: *common-env
+      DATABASE_URL: postgresql://taskmanager:${POSTGRES_PASSWORD:-taskmanager_dev}@postgres:5432/taskmanager?schema=public
+      API_GATEWAY_PORT: 3000
+      AUTH_SERVICE_URL: http://auth-service:3001
+      USER_SERVICE_URL: http://user-service:3002
+      TASK_SERVICE_URL: http://task-service:3003
+      AUTH_SERVICE_PORT: 3001
+      USER_SERVICE_PORT: 3002
+      TASK_SERVICE_PORT: 3003
+      GATEWAY_LOG_RETENTION_DAYS: 30
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      auth-service:
+        condition: service_healthy
+      user-service:
+        condition: service_healthy
+      task-service:
+        condition: service_healthy
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+
+  auth-service:
+    <<: *node-service
+    build:
+      context: ..
+      dockerfile: services/auth-service/Dockerfile
+    environment:
+      <<: *common-env
+      DATABASE_URL: postgresql://taskmanager:${POSTGRES_PASSWORD:-taskmanager_dev}@postgres:5432/taskmanager?schema=auth
+      AUTH_PORT: 3001
+      USER_SERVICE_URL: http://user-service:3002
+    ports:
+      - "3001:3001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+
+  user-service:
+    <<: *node-service
+    build:
+      context: ..
+      dockerfile: services/user-service/Dockerfile
+    environment:
+      <<: *common-env
+      DATABASE_URL: postgresql://taskmanager:${POSTGRES_PASSWORD:-taskmanager_dev}@postgres:5432/taskmanager?schema=users
+      USER_SERVICE_PORT: 3002
+      AUTH_SERVICE_URL: http://auth-service:3001
+      TASK_SERVICE_URL: http://task-service:3003
+    ports:
+      - "3002:3002"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3002/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+
+  task-service:
+    <<: *node-service
+    build:
+      context: ..
+      dockerfile: services/task-service/Dockerfile
+    environment:
+      <<: *common-env
+      DATABASE_URL: postgresql://taskmanager:${POSTGRES_PASSWORD:-taskmanager_dev}@postgres:5432/taskmanager?schema=tasks
+      TASK_SERVICE_PORT: 3003
+      USER_SERVICE_URL: http://user-service:3002
+    ports:
+      - "3003:3003"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      <<: *healthcheck
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3003/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+
+volumes:
+  taskmanager-postgres-data:

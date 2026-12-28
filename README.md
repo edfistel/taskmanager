@@ -38,6 +38,72 @@ Aplicação de gerenciamento de tarefas com frontend React/Vite e quatro APIs: `
 
 Abra **http://localhost:5173/**. O Vite serve a interface na porta `5173` e encaminha as chamadas HTTP ao API Gateway na porta `3000`. O Gateway encaminha para Auth (`3001`), Users (`3002`) e Tasks (`3003`). Sem sessão, a interface redireciona para `/login`; após entrar, `/` mostra o painel e `/quadros/:quadroId` abre um quadro.
 
+## Executar as APIs com Docker
+
+O Compose fica em `services/docker-compose.yml` e inicia somente o PostgreSQL e as quatro APIs; o frontend não é iniciado. Execute os comandos abaixo na raiz do repositório.
+
+### 1. Build e primeira subida
+
+```bash
+docker compose -f services/docker-compose.yml up -d --build
+```
+
+O Gateway ficará disponível em **http://localhost:3000**. As APIs também podem ser acessadas diretamente nas portas `3001` (Auth), `3002` (Users) e `3003` (Tasks). O PostgreSQL usa a porta `5432`, e seus dados persistem no volume `taskmanager-postgres-data`. Cada API aplica seu schema Prisma ao iniciar.
+
+### 2. Atualizar
+
+Depois de alterar o código-fonte das APIs, reconstrua as imagens e recrie os contêineres:
+
+```bash
+docker compose -f services/docker-compose.yml up -d --build
+```
+
+Para subir ou recriar os contêineres usando as imagens locais existentes, sem build:
+
+```bash
+docker compose -f services/docker-compose.yml up -d --no-build
+```
+
+Sem build, o Compose reutiliza o código que já está nas imagens. Essa opção serve para reaplicar a configuração ou iniciar contêineres com imagens já construídas; alterações nos arquivos-fonte exigem o comando com `--build`.
+
+### 3. Consultar estado e logs
+
+```bash
+# Ver contêineres e estado
+docker compose -f services/docker-compose.yml ps
+
+# Acompanhar os logs
+docker compose -f services/docker-compose.yml logs -f
+```
+
+### 4. Parar e iniciar novamente
+
+Esses comandos mantêm os contêineres e os dados do banco:
+
+```bash
+# Parar os serviços
+docker compose -f services/docker-compose.yml stop
+
+# Iniciar novamente os contêineres parados
+docker compose -f services/docker-compose.yml start
+```
+
+### 5. Remover contêineres e, opcionalmente, os dados
+
+Remova os contêineres das APIs, o PostgreSQL e a rede do Compose. O volume do banco é mantido:
+
+```bash
+docker compose -f services/docker-compose.yml down
+```
+
+Para remover também o volume do PostgreSQL e apagar todos os dados armazenados nele:
+
+```bash
+docker compose -f services/docker-compose.yml down --volumes
+```
+
+O Compose fornece segredos e credenciais padrão para desenvolvimento local. É possível substituí-los definindo `POSTGRES_PASSWORD`, `JWT_SECRET` e `INTERNAL_SERVICE_TOKEN` no ambiente ou no `.env` da raiz antes de subir os contêineres.
+
 `npm run dev` inicia o frontend e as quatro APIs. Para iniciar somente as APIs, use `npm run dev:all`; para iniciar somente a interface, use `npm run dev:ui`. Encerre o conjunto com Ctrl+C no terminal que iniciou `npm run dev`.
 
 Se alguma porta entre `3000` e `3003`, ou a porta `5173`, estiver ocupada, o iniciador informa o conflito e não encerra processos automaticamente. O modo demonstrativo independente usa a porta `5174`.
@@ -259,4 +325,4 @@ O schema Prisma define usuários, tokens de atualização, quadros, listas, tare
 | `npm run db:push:<serviço>` / `npm run db:push:all` | Cria/atualiza as tabelas descritas nos schemas Prisma. |
 | `npm run db:migrate:<serviço>` / `npm run db:migrate:all` | Cria/aplica migrations Prisma. |
 | `npm run db:studio:<serviço>` / `npm run db:studio:all` | Abre Prisma Studio para um serviço ou para o banco compartilhado. |
-| `npm run db:reset:<serviço>` / `npm run db:reset:all` | Apaga e recria os dados/migrations; use com cuidado. |
+| `npm run db:reset:<serviço>` / `npm run db:reset:all` | Recria as tabelas pelo schema Prisma com `db push --force-reset` e apaga os dados; use com cuidado. |
